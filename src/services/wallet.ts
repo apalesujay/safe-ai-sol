@@ -20,8 +20,16 @@ export class WalletError extends Error {
 
 type Account = { id: string; balancePaise: number };
 
-function validateAmount(amount: number) {
-  if (!Number.isSafeInteger(amount) || amount < 1) throw new WalletError("INVALID_AMOUNT");
+// Receipts persist this tuple as JSON. Keep its field order stable across releases.
+type Command =
+  | ["create"]
+  | ["deposit", id: string, amountPaise: number]
+  | ["transfer", from: string, to: string, amountPaise: number];
+
+function validateAmount(amountPaise: number) {
+  if (!Number.isSafeInteger(amountPaise) || amountPaise < 1) {
+    throw new WalletError("INVALID_AMOUNT");
+  }
 }
 
 export class Wallet {
@@ -49,28 +57,35 @@ export class Wallet {
     });
   }
 
-  deposit(id: string, amount: number, key?: string): Account {
-    validateAmount(amount);
-    return this.write(key, ["deposit", id, amount], () => this.credit(id, amount));
+  deposit(id: string, amountPaise: number, key?: string): Account {
+    validateAmount(amountPaise);
+    return this.write(key, ["deposit", id, amountPaise], () => this.credit(id, amountPaise));
   }
 
-  transfer(from: string, to: string, amount: number, key?: string) {
-    validateAmount(amount);
-    if (from === to) throw new WalletError("SAME_ACCOUNT");
+  transfer(fromId: string, toId: string, amountPaise: number, key?: string) {
+    validateAmount(amountPaise);
+    if (fromId === toId) throw new WalletError("SAME_ACCOUNT");
 
-    return this.write(key, ["transfer", from, to, amount], () => {
-      const sender = this.balance(from);
-      if (sender.balancePaise < amount) throw new WalletError("INSUFFICIENT_FUNDS");
-      const debit = this.setBalance(from, sender.balancePaise - amount);
-      const credit = this.credit(to, amount);
-      return { from: debit, to: credit };
+    return this.write(key, ["transfer", fromId, toId, amountPaise], () => {
+      const from = this.debit(fromId, amountPaise);
+      const to = this.credit(toId, amountPaise);
+      return { from, to };
     });
   }
 
-  private credit(id: string, amount: number) {
+  private debit(id: string, amountPaise: number): Account {
     const { balancePaise } = this.balance(id);
-    if (amount > Number.MAX_SAFE_INTEGER - balancePaise) throw new WalletError("BALANCE_LIMIT");
-    return this.setBalance(id, balancePaise + amount);
+    if (balancePaise < amountPaise) throw new WalletError("INSUFFICIENT_FUNDS");
+    return this.setBalance(id, balancePaise - amountPaise);
+  }
+
+  private credit(id: string, amountPaise: number): Account {
+    const { balancePaise } = this.balance(id);
+    // Check the available capacity before addition can lose integer precision.
+    if (amountPaise > Number.MAX_SAFE_INTEGER - balancePaise) {
+      throw new WalletError("BALANCE_LIMIT");
+    }
+    return this.setBalance(id, balancePaise + amountPaise);
   }
 
   private setBalance(id: string, balancePaise: number): Account {
@@ -78,8 +93,9 @@ export class Wallet {
     return { id, balancePaise };
   }
 
-  // The receipt and the money movement must survive a crash together.
-  private write<T>(key: string | undefined, command: (string | number)[], apply: () => T): T {
+  // Check the key under the same lock as the balance update so concurrent retries
+  // cannot both apply. Any failure rolls back the movement and its receipt.
+  private write<T>(key: string | undefined, command: Command, apply: () => T): T {
     return this.db.transaction(() => {
       if (key === undefined) return apply();
 

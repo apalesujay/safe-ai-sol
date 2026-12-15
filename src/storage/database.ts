@@ -1,10 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type SQLTagStore } from "node:sqlite";
 
 export class WalletDatabase {
   private readonly db: DatabaseSync;
+  private readonly sql: SQLTagStore;
 
   constructor(path: string) {
-    this.db = new DatabaseSync(path, { timeout: 5000 });
+    this.db = new DatabaseSync(path, { timeout: 5_000 });
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS accounts (
         id TEXT PRIMARY KEY,
@@ -17,13 +18,17 @@ export class WalletDatabase {
         response TEXT NOT NULL
       ) STRICT;
     `);
+
+    // Each tagged query reuses a prepared statement and binds its values as parameters.
+    this.sql = this.db.createTagStore();
   }
 
   close() {
     this.db.close();
   }
 
-  // Lock before reading receipts or balances. Keep the whole callback synchronous.
+  // BEGIN IMMEDIATE acquires the writer lock before any balance reads.
+  // The callback must be synchronous because COMMIT follows its return.
   transaction<T>(apply: () => T): T {
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -37,27 +42,28 @@ export class WalletDatabase {
   }
 
   createAccount(id: string) {
-    this.db.prepare("INSERT INTO accounts (id) VALUES (?)").run(id);
+    this.sql.run`INSERT INTO accounts (id) VALUES (${id})`;
   }
 
   getBalance(id: string): number | undefined {
-    const row = this.db.prepare("SELECT balance FROM accounts WHERE id = ?").get(id);
+    const row = this.sql.get`SELECT balance FROM accounts WHERE id = ${id}`;
     return row && Number(row.balance);
   }
 
   setBalance(id: string, balancePaise: number) {
-    this.db.prepare("UPDATE accounts SET balance = ? WHERE id = ?").run(balancePaise, id);
+    this.sql.run`UPDATE accounts SET balance = ${balancePaise} WHERE id = ${id}`;
   }
 
   getReceipt(key: string) {
-    const row = this.db.prepare("SELECT request, response FROM receipts WHERE key = ?").get(key);
+    const row = this.sql.get`SELECT request, response FROM receipts WHERE key = ${key}`;
     if (!row) return undefined;
     return { request: String(row.request), response: String(row.response) };
   }
 
   saveReceipt(key: string, request: string, response: string) {
-    this.db
-      .prepare("INSERT INTO receipts (key, request, response) VALUES (?, ?, ?)")
-      .run(key, request, response);
+    this.sql.run`
+      INSERT INTO receipts (key, request, response)
+      VALUES (${key}, ${request}, ${response})
+    `;
   }
 }

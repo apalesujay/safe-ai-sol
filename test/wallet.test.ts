@@ -140,5 +140,5 @@ describe("file-backed wallet", () => {
     } finally {
       await Promise.all(workers.map((worker) => worker.terminate()));
     }
-  }, 15000);
+  }, 15_000);
 });

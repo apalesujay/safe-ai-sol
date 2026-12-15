@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -71,4 +73,44 @@ test("balances and original responses survive closing and reopening the database
   assert.throws(() => next.create("transfer"), { code: "IDEMPOTENCY_CONFLICT" });
   assert.equal(next.balance(a.id).balancePaise, 80);
   assert.equal(next.balance(b.id).balancePaise, 30);
+});
+
+test("four independent writers conserve money, reject overdrafts and apply one shared retry", {
+  timeout: 15000,
+}, async (t) => {
+  const path = databasePath(t);
+  const wallet = new Wallet(path);
+  const from = wallet.create().id;
+  const to = wallet.create().id;
+  wallet.deposit(from, 51);
+
+  const workers = Array.from(
+    { length: 4 },
+    () =>
+      new Worker(new URL("./support/transfer-worker.ts", import.meta.url), {
+        workerData: { path, from, to },
+      }),
+  );
+  t.after(async () => {
+    await Promise.all(workers.map((worker) => worker.terminate()));
+    wallet.close();
+  });
+
+  await Promise.all(workers.map((worker) => once(worker, "message")));
+  const counts = await Promise.all(
+    workers.map(async (worker) => {
+      const result = once(worker, "message");
+      worker.postMessage("start");
+      return Number((await result)[0]);
+    }),
+  );
+  assert.equal(
+    counts.reduce((total, n) => total + n, 0),
+    50,
+  );
+  const remaining = wallet.balance(from).balancePaise;
+  const received = wallet.balance(to).balancePaise;
+  assert.equal(remaining, 0);
+  assert.equal(received, 51);
+  assert.equal(remaining + received, 51);
 });

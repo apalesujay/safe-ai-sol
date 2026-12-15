@@ -23,6 +23,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@jest/globals": "30.5.2",
+    "@types/better-sqlite3": "9.6.0",
     "@types/node": "24.19.5",
     "jest": "30.5.2",
     "prisma": "7.10.1",

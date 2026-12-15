@@ -1,69 +1,32 @@
-import { DatabaseSync, type SQLTagStore } from "node:sqlite";
+import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
+import { type Prisma, PrismaClient } from "../../generated/prisma/client.ts";
+
+export type Transaction = Prisma.TransactionClient;
 
 export class WalletDatabase {
-  private readonly db: DatabaseSync;
-  private readonly sql: SQLTagStore;
+  private readonly client: PrismaClient;
 
   constructor(path: string) {
-    this.db = new DatabaseSync(path, { timeout: 5_000 });
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS accounts (
-        id TEXT PRIMARY KEY,
-        balance INTEGER NOT NULL DEFAULT 0 CHECK (balance BETWEEN 0 AND ${Number.MAX_SAFE_INTEGER})
-      ) STRICT;
-
-      CREATE TABLE IF NOT EXISTS receipts (
-        key TEXT PRIMARY KEY,
-        request TEXT NOT NULL,
-        response TEXT NOT NULL
-      ) STRICT;
-    `);
-
-    // Each tagged query reuses a prepared statement and binds its values as parameters.
-    this.sql = this.db.createTagStore();
+    const adapter = new PrismaBetterSqlite3({ url: `file:${path}`, timeout: 5_000 });
+    this.client = new PrismaClient({ adapter });
   }
 
   close() {
-    this.db.close();
+    return this.client.$disconnect();
   }
 
-  // BEGIN IMMEDIATE acquires the writer lock before any balance reads.
-  // The callback must be synchronous because COMMIT follows its return.
-  transaction<T>(apply: () => T): T {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const result = apply();
-      this.db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      if (this.db.isTransaction) this.db.exec("ROLLBACK");
-      throw error;
-    }
+  read<T>(work: (tx: Transaction) => Promise<T>) {
+    // The adapter shares a connection. Queue reads with transactions so a
+    // balance request cannot observe a debit that is about to roll back.
+    return this.client.$transaction(work);
   }
 
-  createAccount(id: string) {
-    this.sql.run`INSERT INTO accounts (id) VALUES (${id})`;
-  }
-
-  getBalance(id: string): number | undefined {
-    const row = this.sql.get`SELECT balance FROM accounts WHERE id = ${id}`;
-    return row && Number(row.balance);
-  }
-
-  setBalance(id: string, balancePaise: number) {
-    this.sql.run`UPDATE accounts SET balance = ${balancePaise} WHERE id = ${id}`;
-  }
-
-  getReceipt(key: string) {
-    const row = this.sql.get`SELECT request, response FROM receipts WHERE key = ${key}`;
-    if (!row) return undefined;
-    return { request: String(row.request), response: String(row.response) };
-  }
-
-  saveReceipt(key: string, request: string, response: string) {
-    this.sql.run`
-      INSERT INTO receipts (key, request, response)
-      VALUES (${key}, ${request}, ${response})
-    `;
+  write<T>(work: (tx: Transaction) => Promise<T>) {
+    return this.client.$transaction(async (tx) => {
+      // The SQLite adapter starts a deferred transaction. A no-row UPDATE
+      // acquires the writer lock before the first receipt or balance lookup.
+      await tx.$executeRaw`UPDATE accounts SET balance = balance WHERE 0`;
+      return work(tx);
+    });
   }
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { WalletDatabase } from "./database.ts";
+import { type Transaction, WalletDatabase } from "./database.ts";
 
 type Failure =
   | "INVALID_AMOUNT"
@@ -32,6 +32,22 @@ function validateAmount(amountPaise: number) {
   }
 }
 
+async function readAccount(tx: Transaction, id: string): Promise<Account> {
+  const account = await tx.account.findUnique({ where: { id } });
+  if (!account) throw new WalletError("ACCOUNT_NOT_FOUND");
+  // SQLite constrains balances to the safe integer range of the JSON API.
+  return { id, balancePaise: Number(account.balancePaise) };
+}
+
+async function changeBalance(tx: Transaction, id: string, delta: number): Promise<Account> {
+  const { balancePaise } = await readAccount(tx, id);
+  const next = balancePaise + delta;
+  if (next < 0) throw new WalletError("INSUFFICIENT_FUNDS");
+  if (!Number.isSafeInteger(next)) throw new WalletError("BALANCE_LIMIT");
+  await tx.account.update({ where: { id }, data: { balancePaise: BigInt(next) } });
+  return { id, balancePaise: next };
+}
+
 export class Wallet {
   private readonly db: WalletDatabase;
 
@@ -40,74 +56,57 @@ export class Wallet {
   }
 
   close() {
-    this.db.close();
+    return this.db.close();
   }
 
-  balance(id: string): Account {
-    const balancePaise = this.db.getBalance(id);
-    if (balancePaise === undefined) throw new WalletError("ACCOUNT_NOT_FOUND");
-    return { id, balancePaise };
+  balance(id: string) {
+    return this.db.read((tx) => readAccount(tx, id));
   }
 
-  create(key?: string): Account {
-    return this.write(key, ["create"], () => {
+  create(key?: string): Promise<Account> {
+    return this.write(key, ["create"], async (tx) => {
       const id = randomUUID();
-      this.db.createAccount(id);
+      await tx.account.create({ data: { id } });
       return { id, balancePaise: 0 };
     });
   }
 
-  deposit(id: string, amountPaise: number, key?: string): Account {
+  async deposit(id: string, amountPaise: number, key?: string) {
     validateAmount(amountPaise);
-    return this.write(key, ["deposit", id, amountPaise], () => this.credit(id, amountPaise));
+    return this.write(key, ["deposit", id, amountPaise], (tx) =>
+      changeBalance(tx, id, amountPaise),
+    );
   }
 
-  transfer(fromId: string, toId: string, amountPaise: number, key?: string) {
+  async transfer(fromId: string, toId: string, amountPaise: number, key?: string) {
     validateAmount(amountPaise);
     if (fromId === toId) throw new WalletError("SAME_ACCOUNT");
 
-    return this.write(key, ["transfer", fromId, toId, amountPaise], () => {
-      const from = this.debit(fromId, amountPaise);
-      const to = this.credit(toId, amountPaise);
+    return this.write(key, ["transfer", fromId, toId, amountPaise], async (tx) => {
+      const from = await changeBalance(tx, fromId, -amountPaise);
+      const to = await changeBalance(tx, toId, amountPaise);
       return { from, to };
     });
   }
 
-  private debit(id: string, amountPaise: number): Account {
-    const { balancePaise } = this.balance(id);
-    if (balancePaise < amountPaise) throw new WalletError("INSUFFICIENT_FUNDS");
-    return this.setBalance(id, balancePaise - amountPaise);
-  }
-
-  private credit(id: string, amountPaise: number): Account {
-    const { balancePaise } = this.balance(id);
-    // Check the available capacity before addition can lose integer precision.
-    if (amountPaise > Number.MAX_SAFE_INTEGER - balancePaise) {
-      throw new WalletError("BALANCE_LIMIT");
-    }
-    return this.setBalance(id, balancePaise + amountPaise);
-  }
-
-  private setBalance(id: string, balancePaise: number): Account {
-    this.db.setBalance(id, balancePaise);
-    return { id, balancePaise };
-  }
-
-  // Check the key under the same lock as the balance update so concurrent retries
-  // cannot both apply. Any failure rolls back the movement and its receipt.
-  private write<T>(key: string | undefined, command: Command, apply: () => T): T {
-    return this.db.transaction(() => {
-      if (key === undefined) return apply();
+  // A failed operation rolls back both balance updates and the retry receipt.
+  private write<T>(
+    key: string | undefined,
+    command: Command,
+    apply: (tx: Transaction) => Promise<T>,
+  ): Promise<T> {
+    return this.db.write(async (tx) => {
+      if (key === undefined) return apply(tx);
 
       const request = JSON.stringify(command);
-      const saved = this.db.getReceipt(key);
+      const saved = await tx.receipt.findUnique({ where: { key } });
       if (saved) {
         if (saved.request !== request) throw new WalletError("IDEMPOTENCY_CONFLICT");
         return JSON.parse(saved.response);
       }
 
-      const result = apply();
-      this.db.saveReceipt(key, request, JSON.stringify(result));
+      const result = await apply(tx);
+      await tx.receipt.create({ data: { key, request, response: JSON.stringify(result) } });
       return result;
     });
   }

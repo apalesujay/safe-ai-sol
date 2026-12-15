@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { WalletDatabase } from "../src/database.ts";
+import { WalletDatabase } from "../src/storage/database.ts";
 
 test("a failed receipt insert rolls back the balance and releases the transaction", (t) => {
   const db = new WalletDatabase(":memory:");

@@ -44,7 +44,7 @@ An account looks like `{"id":"<uuid>","balancePaise":375}`. Use the IDs returned
 
 ## Correctness and checks
 
-The [wallet](src/wallet.ts) enforces transfer rules and handles retries. The [database module](src/database.ts) owns the SQLite connection, schema, queries and transactions. It starts each write with `BEGIN IMMEDIATE` before reading balances or checking for a receipt. SQLite serializes writers across connections. If the credit fails after a debit, the entire operation rolls back. A database constraint also prevents negative balances.
+The [wallet](src/services/wallet.ts) enforces transfer rules and handles retries. The [database module](src/storage/database.ts) owns the SQLite connection, schema, queries and transactions. It starts each write with `BEGIN IMMEDIATE` before reading balances or checking for a receipt. SQLite serializes writers across connections. If the credit fails after a debit, the entire operation rolls back. A database constraint also prevents negative balances.
 
 ```sh
 npm run check

@@ -1,5 +1,5 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { Wallet, WalletError } from "../../src/wallet.ts";
+import { Wallet, WalletError } from "../../src/services/wallet.ts";
 
 if (!parentPort) throw new Error("Worker thread required");
 const port = parentPort;

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, test } from "@jest/globals";
-import { buildApp } from "../src/http/api.ts";
+import { buildApp } from "../src/app.ts";
 
 let client: Awaited<ReturnType<typeof setup>>;
 

@@ -1,5 +1,5 @@
 import { expect, test } from "@jest/globals";
-import { WalletDatabase } from "../src/storage/database.ts";
+import { WalletDatabase } from "../src/services/database.ts";
 
 test("a failed receipt insert rolls back the balance and releases the transaction", () => {
   const db = new WalletDatabase(":memory:");

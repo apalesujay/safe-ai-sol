@@ -1,8 +1,8 @@
 import { once } from "node:events";
-import { Worker } from "node:worker_threads";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, test } from "@jest/globals";
 import { Wallet } from "../src/services/wallet.ts";
 
@@ -24,6 +24,16 @@ describe("wallet operations", () => {
     wallet.transfer(a, b, 100);
     expect(wallet.balance(a).balancePaise).toBe(0);
     expect(wallet.balance(b).balancePaise).toBe(100);
+  });
+
+  test("a refused transfer leaves its key available for a later successful retry", () => {
+    const transfer = () => wallet.transfer(a, b, 101, "payment");
+    expect(transfer).toThrow(expect.objectContaining({ code: "INSUFFICIENT_FUNDS" }));
+    wallet.deposit(a, 1);
+    const receipt = transfer();
+    expect(transfer()).toEqual(receipt);
+    expect(wallet.balance(a).balancePaise).toBe(0);
+    expect(wallet.balance(b).balancePaise).toBe(101);
   });
 
   test("overdraft and self-transfer are refused without changing either balance", () => {
@@ -112,6 +122,7 @@ describe("file-backed wallet", () => {
         }),
     );
     try {
+      // Start the race only once all four independent connections are open.
       await Promise.all(workers.map((worker) => once(worker, "message")));
       const counts = await Promise.all(
         workers.map(async (worker) => {

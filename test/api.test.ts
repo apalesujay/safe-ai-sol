@@ -73,16 +73,29 @@ test("HTTP refuses an overdraft without moving money", async () => {
   expect(await balance(toAccountId)).toBe(0);
 });
 
-test("unknown accounts, self-transfers and invalid keys have distinct outcomes", async () => {
+test("a missing account and a self-transfer return distinct errors", async () => {
   const { post, create } = client;
   const id = await create();
   const unknown = await post(`/accounts/${randomUUID()}/deposits`, { amountPaise: 1 });
   expect(unknown.statusCode).toBe(404);
+  expect(unknown.json().error).toBe("ACCOUNT_NOT_FOUND");
   const self = await post("/transfers", { fromAccountId: id, toAccountId: id, amountPaise: 1 });
   expect(self.statusCode).toBe(400);
   expect(self.json().error).toBe("SAME_ACCOUNT");
-  expect((await post("/accounts", {}, "bad key")).statusCode).toBe(400);
+});
+
+test("account creation accepts only an empty body or an empty object", async () => {
+  const { post, create } = client;
+  await create();
+  expect((await post("/accounts", {})).statusCode).toBe(201);
+  expect((await post("/accounts", [])).statusCode).toBe(400);
   expect((await post("/accounts", { balancePaise: 1 })).statusCode).toBe(400);
+});
+
+test("account creation validates the retry key and returns the original account", async () => {
+  const { post } = client;
+  expect((await post("/accounts", {}, "bad key")).statusCode).toBe(400);
+  expect((await post("/accounts", {}, "k".repeat(129))).statusCode).toBe(400);
   const account = await post("/accounts", {}, "retry");
   expect(account.statusCode).toBe(201);
   expect((await post("/accounts", {}, "retry")).json()).toEqual(account.json());
@@ -114,6 +127,19 @@ test("malformed, excessive and ambiguous inputs never change the balance", async
   expect((await raw("x".repeat(4097))).statusCode).toBe(413);
   expect((await raw("1", "text/plain")).statusCode).toBe(415);
   expect(await balance(id)).toBe(0);
+});
+
+test("authentication runs before body parsing and rejects untrusted clients", async () => {
+  const { app } = client;
+  const response = await app.inject({
+    method: "POST",
+    url: "/transfers",
+    headers: { "content-type": "application/json" },
+    payload: "{",
+  });
+  expect(response.statusCode).toBe(401);
+  expect(response.headers["www-authenticate"]).toBe("Bearer");
+  expect(response.headers["cache-control"]).toBe("no-store");
 });
 
 test("missing and incorrect bearer credentials are rejected and rate limited", async () => {

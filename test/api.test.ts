@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, test } from "@jest/globals";
 import { buildApp } from "../src/app.ts";
+import { testDatabase } from "./support/database.ts";
 
 let client: Awaited<ReturnType<typeof setup>>;
 
@@ -10,11 +11,13 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await client.app.close();
+  client.file.remove();
 });
 
 async function setup() {
   const apiKey = randomUUID();
-  const app = await buildApp({ apiKey, database: ":memory:" });
+  const file = testDatabase();
+  const app = await buildApp({ apiKey, database: file.path });
   const headers = { authorization: `Bearer ${apiKey}` };
   const post = (url: string, payload: object, key?: string) =>
     app.inject({
@@ -36,7 +39,7 @@ async function setup() {
     expect(response.headers["cache-control"]).toBe("no-store");
     return response.json().balancePaise;
   };
-  return { app, headers, post, create, balance };
+  return { app, file, headers, post, create, balance };
 }
 
 test("HTTP transfer returns and persists both balances and is safe to retry", async () => {
@@ -153,4 +156,20 @@ test("missing and incorrect bearer credentials are rejected and rate limited", a
   const limited = await app.inject(request);
   expect(limited.statusCode).toBe(429);
   expect(limited.headers["retry-after"]).toBeTruthy();
+});
+
+test("simultaneous retries on one Prisma client credit a deposit only once", async () => {
+  const { post, create, balance } = client;
+  const id = await create();
+  const amountPaise = 4_294_967_297;
+  const replies = await Promise.all(
+    Array.from({ length: 8 }, () =>
+      post(`/accounts/${id}/deposits`, { amountPaise }, "same-deposit"),
+    ),
+  );
+  for (const reply of replies) {
+    expect(reply.statusCode).toBe(200);
+    expect(reply.json()).toEqual({ id, balancePaise: amountPaise });
+  }
+  expect(await balance(id)).toBe(amountPaise);
 });

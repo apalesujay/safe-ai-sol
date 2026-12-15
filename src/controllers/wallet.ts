@@ -18,7 +18,7 @@ export function createWalletController(wallet: Wallet) {
   return {
     async createAccount(request: FastifyRequest, reply: FastifyReply) {
       if (request.body !== undefined && !isEmptyObject(request.body)) throw new InvalidRequest();
-      return reply.code(201).send(wallet.create(idempotencyKey(request)));
+      return reply.code(201).send(await wallet.create(idempotencyKey(request)));
     },
 
     async getBalance(request: FastifyRequest<{ Params: AccountParams }>) {

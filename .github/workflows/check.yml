@@ -21,4 +21,8 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm ci --ignore-scripts
+      - run: npm rebuild better-sqlite3 @prisma/engines
+      - run: npm run db:generate
+      - run: npm run db:migrate
+      - run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
       - run: npm run check

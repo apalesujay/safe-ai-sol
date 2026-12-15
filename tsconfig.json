@@ -15,5 +15,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["src", "test", "examples"]
+  "include": ["src", "test", "examples", "scripts", "prisma.config.ts"]
 }

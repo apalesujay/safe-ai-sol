@@ -50,9 +50,16 @@ The [wallet](src/services/wallet.ts) enforces transfer rules and handles retries
 npm run check
 ```
 
-This runs Biome formatting checks, linting, strict TypeScript checks and the Node test suite. Use `npm test` for tests alone or `npm run format` to apply formatting. Tests use isolated databases.
+This runs Biome formatting checks, linting, strict TypeScript checks and all Jest suites. Use `npm run format` to apply formatting. Tests use isolated databases.
+
+- `npm test` runs all Jest suites. Use `npm test -- test/wallet.test.ts` for the wallet suite alone.
+- `npm test -- --coverage` reports coverage for all files under `src/`.
+- `npm test -- --watch` reruns affected tests during development.
+
+Jest uses Node's TypeScript support and the VM modules flag for ES modules. Node may print an experimental warning during tests.
 
 - [HTTP tests](test/api.test.ts) cover successful and refused transfers, validation, authentication and rate limiting.
+- [Database tests](test/database.test.ts) verify that a failed receipt insert rolls back the balance and releases the transaction.
 - [Wallet tests](test/wallet.test.ts) cover rollback, reopening the database and contention. Four workers on separate SQLite connections retry one shared transfer, then attempt 80 more transfers against 50 remaining paise. Exactly 50 succeed.
 - [Configuration tests](test/config.test.ts) check key generation, reuse and invalid settings.
 

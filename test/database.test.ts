@@ -1,26 +1,26 @@
-import assert from "node:assert/strict";
-import { test } from "node:test";
+import { expect, test } from "@jest/globals";
 import { WalletDatabase } from "../src/storage/database.ts";
 
-test("a failed receipt insert rolls back the balance and releases the transaction", (t) => {
+test("a failed receipt insert rolls back the balance and releases the transaction", () => {
   const db = new WalletDatabase(":memory:");
-  t.after(() => db.close());
-  db.transaction(() => {
-    db.createAccount("a");
-    db.saveReceipt("key", "create", "original");
-  });
+  try {
+    db.transaction(() => {
+      db.createAccount("a");
+      db.saveReceipt("key", "create", "original");
+    });
 
-  assert.throws(
-    () =>
+    expect(() =>
       db.transaction(() => {
         db.setBalance("a", 100);
         db.saveReceipt("key", "deposit", "duplicate");
       }),
-    /UNIQUE constraint failed/,
-  );
+    ).toThrow(/UNIQUE constraint failed/);
 
-  assert.equal(db.getBalance("a"), 0);
-  assert.deepEqual(db.getReceipt("key"), { request: "create", response: "original" });
-  db.transaction(() => db.setBalance("a", 50));
-  assert.equal(db.getBalance("a"), 50);
+    expect(db.getBalance("a")).toBe(0);
+    expect(db.getReceipt("key")).toEqual({ request: "create", response: "original" });
+    db.transaction(() => db.setBalance("a", 50));
+    expect(db.getBalance("a")).toBe(50);
+  } finally {
+    db.close();
+  }
 });

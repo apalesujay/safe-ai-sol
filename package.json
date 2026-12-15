@@ -11,18 +11,26 @@
     "format:check": "biome format .",
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-isolation=none test/*.test.ts",
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test",
     "start": "node src/server.ts",
     "demo": "node examples/transfer.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@jest/globals": "30.5.2",
     "@types/node": "24.19.5",
+    "jest": "30.5.2",
     "typescript": "7.0.2"
   },
   "dependencies": {
     "@fastify/rate-limit": "10.3.0",
     "fastify": "5.12.9"
+  },
+  "overrides": {
+    "glob": "15.0.5",
+    "test-exclude": {
+      "minimatch": "11.0.13"
+    }
   }
 }

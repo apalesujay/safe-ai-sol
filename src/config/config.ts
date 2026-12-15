@@ -2,6 +2,10 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadOrCreateLocalKey } from "../utils/credentials.ts";
 
+export function databasePath(directory = "data") {
+  return join(directory, "wallet.sqlite");
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv, directory = "data") {
   const port = Number(env.PORT ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -13,5 +17,5 @@ export function loadConfig(env: NodeJS.ProcessEnv, directory = "data") {
   if (!/^[A-Za-z0-9_-]{32,128}$/.test(apiKey)) {
     throw new Error("Use a 32–128 character URL-safe API key");
   }
-  return { port, apiKey, database: join(directory, "wallet.sqlite") };
+  return { port, apiKey, database: databasePath(directory) };
 }

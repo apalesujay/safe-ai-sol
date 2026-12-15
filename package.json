@@ -14,23 +14,33 @@
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test",
     "start": "node src/server.ts",
-    "demo": "node examples/transfer.ts"
+    "demo": "node examples/transfer.ts",
+    "db:generate": "prisma generate",
+    "db:migrate": "node scripts/baseline.ts && prisma migrate deploy",
+    "postinstall": "npm run db:generate",
+    "prestart": "npm run db:migrate"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@jest/globals": "30.5.2",
     "@types/node": "24.19.5",
     "jest": "30.5.2",
+    "prisma": "7.10.1",
     "typescript": "7.0.2"
   },
   "dependencies": {
     "@fastify/rate-limit": "10.3.0",
+    "@prisma/adapter-better-sqlite3": "7.10.1",
+    "@prisma/client": "7.10.1",
     "fastify": "5.12.9"
   },
   "overrides": {
     "glob": "15.0.5",
     "test-exclude": {
       "minimatch": "11.0.13"
+    },
+    "@prisma/config": {
+      "effect": "3.22.6"
     }
   }
 }

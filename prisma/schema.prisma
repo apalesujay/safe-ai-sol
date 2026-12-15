@@ -1,0 +1,25 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Account {
+  id           String @id
+  balancePaise BigInt @default(0) @map("balance")
+
+  @@map("accounts")
+}
+
+model Receipt {
+  key      String @id
+  request  String
+  response String
+
+  @@map("receipts")
+}

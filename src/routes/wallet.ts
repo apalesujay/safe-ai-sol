@@ -1,15 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { createWalletController } from "../controllers/wallet.ts";
 import type { Wallet } from "../services/wallet.ts";
-
-function requiredFields(properties: Record<string, object>) {
-  return {
-    type: "object",
-    properties,
-    required: Object.keys(properties),
-    additionalProperties: false,
-  };
-}
+import { requiredFields } from "../utils/json.ts";
 
 const accountId = { type: "string", format: "uuid" };
 const amountPaise = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER };

@@ -64,6 +64,7 @@ Jest uses Node's TypeScript support and the VM modules flag for ES modules. Node
 - [Database tests](test/database.test.ts) verify that a failed receipt insert rolls back the balance and releases the transaction.
 - [Wallet tests](test/wallet.test.ts) cover rollback, reopening the database and contention. Four workers on separate SQLite connections retry one shared transfer, then attempt 80 more transfers against 50 remaining paise. Exactly 50 succeed.
 - [Configuration tests](test/config.test.ts) check key generation, reuse and invalid settings.
+- [Utility tests](test/utils.test.ts) cover credential comparison, JSON parsing and schema helpers in [src/utils](src/utils).
 
 ## Scope and next change
 

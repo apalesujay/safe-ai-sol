@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { InvalidRequest } from "../middlewares/errors.ts";
 import type { Wallet } from "../services/wallet.ts";
+import { isEmptyObject } from "../utils/json.ts";
 
 type AccountParams = { id: string };
 type Deposit = { amountPaise: number };
@@ -11,15 +12,6 @@ function idempotencyKey(request: FastifyRequest) {
   if (key === undefined) return undefined;
   if (typeof key !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(key)) throw new InvalidRequest();
   return key;
-}
-
-function isEmptyObject(body: unknown) {
-  return (
-    typeof body === "object" &&
-    body !== null &&
-    !Array.isArray(body) &&
-    Object.keys(body).length === 0
-  );
 }
 
 export function createWalletController(wallet: Wallet) {

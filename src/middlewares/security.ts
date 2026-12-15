@@ -1,10 +1,6 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyInstance } from "fastify";
-
-function digest(value: string) {
-  return createHash("sha256").update(value).digest();
-}
+import { createSecretVerifier } from "../utils/credentials.ts";
 
 export async function registerSecurity(app: FastifyInstance, apiKey: string) {
   await app.register(rateLimit, { global: false, max: 120, timeWindow: "1 minute" });
@@ -14,11 +10,9 @@ export async function registerSecurity(app: FastifyInstance, apiKey: string) {
 
   // Count failed authentication attempts too, before parsing any request body.
   app.addHook("onRequest", app.rateLimit());
-  const expected = digest(`Bearer ${apiKey}`);
+  const verifyAuthorization = createSecretVerifier(`Bearer ${apiKey}`);
   app.addHook("onRequest", async (request, reply) => {
-    // Fixed-size digests let timingSafeEqual handle credentials of any length.
-    const supplied = digest(request.headers.authorization ?? "");
-    if (!timingSafeEqual(supplied, expected)) {
+    if (!verifyAuthorization(request.headers.authorization ?? "")) {
       return reply.header("WWW-Authenticate", "Bearer").code(401).send({ error: "UNAUTHORIZED" });
     }
   });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test, type TestContext } from "node:test";
-import { buildApp } from "../src/api.ts";
+import { buildApp } from "../src/http/api.ts";
 
 async function setup(t: TestContext) {
   const apiKey = randomUUID();

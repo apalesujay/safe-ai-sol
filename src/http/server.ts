@@ -1,5 +1,5 @@
 import { buildApp } from "./api.ts";
-import { loadConfig } from "./config.ts";
+import { loadConfig } from "../config/config.ts";
 
 const config = loadConfig(process.env);
 const app = await buildApp(config);

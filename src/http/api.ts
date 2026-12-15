@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyRequest } from "fastify";
-import { Wallet, WalletError } from "./wallet.ts";
+import { Wallet, WalletError } from "../services/wallet.ts";
 
 const statusByError = {
   INVALID_AMOUNT: 400,

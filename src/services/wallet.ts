@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { WalletDatabase } from "./database.ts";
+import { WalletDatabase } from "../storage/database.ts";
 
 type Failure =
   | "INVALID_AMOUNT"

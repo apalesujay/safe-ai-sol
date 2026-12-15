@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import { WalletDatabase } from "./database.ts";
 
 type Failure =
   | "INVALID_AMOUNT"
@@ -25,22 +25,10 @@ function validateAmount(amount: number) {
 }
 
 export class Wallet {
-  private readonly db: DatabaseSync;
+  private readonly db: WalletDatabase;
 
   constructor(path: string) {
-    this.db = new DatabaseSync(path, { timeout: 5000 });
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS accounts (
-        id TEXT PRIMARY KEY,
-        balance INTEGER NOT NULL DEFAULT 0 CHECK (balance BETWEEN 0 AND ${Number.MAX_SAFE_INTEGER})
-      ) STRICT;
-
-      CREATE TABLE IF NOT EXISTS receipts (
-        key TEXT PRIMARY KEY,
-        request TEXT NOT NULL,
-        response TEXT NOT NULL
-      ) STRICT;
-    `);
+    this.db = new WalletDatabase(path);
   }
 
   close() {
@@ -48,15 +36,15 @@ export class Wallet {
   }
 
   balance(id: string): Account {
-    const row = this.db.prepare("SELECT balance FROM accounts WHERE id = ?").get(id);
-    if (!row) throw new WalletError("ACCOUNT_NOT_FOUND");
-    return { id, balancePaise: Number(row.balance) };
+    const balancePaise = this.db.getBalance(id);
+    if (balancePaise === undefined) throw new WalletError("ACCOUNT_NOT_FOUND");
+    return { id, balancePaise };
   }
 
   create(key?: string): Account {
     return this.write(key, ["create"], () => {
       const id = randomUUID();
-      this.db.prepare("INSERT INTO accounts (id) VALUES (?)").run(id);
+      this.db.createAccount(id);
       return { id, balancePaise: 0 };
     });
   }
@@ -86,37 +74,25 @@ export class Wallet {
   }
 
   private setBalance(id: string, balancePaise: number): Account {
-    this.db.prepare("UPDATE accounts SET balance = ? WHERE id = ?").run(balancePaise, id);
+    this.db.setBalance(id, balancePaise);
     return { id, balancePaise };
   }
 
-  // Take the writer lock before reading either the receipt or the balances.
   // The receipt and the money movement must survive a crash together.
   private write<T>(key: string | undefined, command: (string | number)[], apply: () => T): T {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    return this.db.transaction(() => {
+      if (key === undefined) return apply();
+
       const request = JSON.stringify(command);
-      const saved =
-        key === undefined
-          ? undefined
-          : this.db.prepare("SELECT request, response FROM receipts WHERE key = ?").get(key);
-      let result: T;
+      const saved = this.db.getReceipt(key);
       if (saved) {
         if (saved.request !== request) throw new WalletError("IDEMPOTENCY_CONFLICT");
-        result = JSON.parse(String(saved.response));
-      } else {
-        result = apply();
-        if (key !== undefined) {
-          this.db
-            .prepare("INSERT INTO receipts (key, request, response) VALUES (?, ?, ?)")
-            .run(key, request, JSON.stringify(result));
-        }
+        return JSON.parse(saved.response);
       }
-      this.db.exec("COMMIT");
+
+      const result = apply();
+      this.db.saveReceipt(key, request, JSON.stringify(result));
       return result;
-    } catch (error) {
-      if (this.db.isTransaction) this.db.exec("ROLLBACK");
-      throw error;
-    }
+    });
   }
 }
